@@ -53,5 +53,18 @@ Resultados comprobados:
 En esta simulación, el indicador de escalamiento solo depende de
 si se recibió contexto; no representa una evaluación técnica.
 
-La conexión real con OpenAI está pendiente de implementación y prueba.
+La integración con OpenAI está implementada, pero su funcionamiento con la API real está pendiente de prueba.
+
+## Ruta de OpenAI
+
+- Endpoint: `POST /chat/openai`.
+- Recibe los campos `mensaje` y `contexto`.
+- Requiere configurar `OPENAI_API_KEY` y `OPENAI_MODEL` en el archivo `.env`.
+- El modelo seleccionado debe admitir Responses API y salidas estructuradas.
+- Devuelve los campos `respuesta`, `modo` y `requiere_escalamiento`.
+- Marcar escalamiento no transfiere automáticamente el caso a una persona.
+
+Prueba realizada: sin clave configurada, devuelve HTTP 503 con un mensaje explicativo antes de consultar la API.
+
+Pendiente: probar respuestas reales, evaluar su respaldo en la información externa y comprobar el manejo de errores del proveedor.
 Las claves deben guardarse únicamente en .env, excluido de Git.
