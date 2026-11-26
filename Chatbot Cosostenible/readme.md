@@ -53,7 +53,7 @@ Resultados comprobados:
 En esta simulación, el indicador de escalamiento solo depende de
 si se recibió contexto; no representa una evaluación técnica.
 
-La integración con OpenAI está implementada, pero su funcionamiento con la API real está pendiente de prueba.
+La integración con OpenAI está implementada y cuenta con dos pruebas iniciales exitosas contra la API real.
 
 ## Ruta de OpenAI
 
@@ -66,5 +66,12 @@ La integración con OpenAI está implementada, pero su funcionamiento con la API
 
 Prueba realizada: sin clave configurada, devuelve HTTP 503 con un mensaje explicativo antes de consultar la API.
 
-Pendiente: probar respuestas reales, evaluar su respaldo en la información externa y comprobar el manejo de errores del proveedor.
+### Pruebas reales realizadas el 26 de noviembre de 2026
+
+Modelo configurado: `gpt-6.1-terra`.
+
+- Con un horario ficticio suministrado como contexto: HTTP 200, modo `openai`, respuesta acorde con el contexto y `requiere_escalamiento: false`.
+- Con una pregunta de garantía de un modelo ficticio y sin contexto: HTTP 200, modo `openai`, solicitud de documentación y `requiere_escalamiento: true`. En este caso no inventó una duración de garantía.
+
+Estas pruebas confirman la conexión y el comportamiento observado en dos casos. Queda pendiente ampliar las pruebas, comprobar errores del proveedor e integrar la consulta de fuentes externas y WhatsApp.
 Las claves deben guardarse únicamente en .env, excluido de Git.
