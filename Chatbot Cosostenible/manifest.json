@@ -1,0 +1,222 @@
+{
+  "version": "0.2.0",
+  "base_commit": "1140bff801f248caf85841abf320c5632c71604d",
+  "pruebas_aprobadas": 37,
+  "archivos": [
+    {
+      "ruta": ".env.example",
+      "accion": "REEMPLAZAR",
+      "sha256": "9e09a4cccf4a80c8992f5d0894303437e620f599326b8a586afdf429643d6bf0"
+    },
+    {
+      "ruta": ".gitignore",
+      "accion": "REEMPLAZAR",
+      "sha256": "1d93c8591763671a4660576ab5972b07dec8f94094cdc5fb79205b637f27d6fc"
+    },
+    {
+      "ruta": "EMPIEZA_AQUI.md",
+      "accion": "CREAR",
+      "sha256": "9d8c9a538ca95daaaa80564f3e4c12855dbf6ddac0f1dd2cb0c9555466d79c25"
+    },
+    {
+      "ruta": "VERIFICACION.md",
+      "accion": "CREAR",
+      "sha256": "8323aca23a1093d72e93d8fa844f2da401d6ce8934c4b3ee304a4b3892a7afd6"
+    },
+    {
+      "ruta": "app/__init__.py",
+      "accion": "CREAR",
+      "sha256": "13c93f4c6c004bf170f0369b301db42aa8d4e5acc8fad4c2e2d23b3af49af878"
+    },
+    {
+      "ruta": "app/chat_router.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "0a2e6c9e1636d66e2e520e174606644280ab3da148854cca637d6b2ed4aa035e"
+    },
+    {
+      "ruta": "app/chat_service.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "a130965ce3f741825a9e29e2d685a35d905dc51ced97233817bf700807e3d184"
+    },
+    {
+      "ruta": "app/conversation_service.py",
+      "accion": "CREAR",
+      "sha256": "de9c35bc171919b18c90b1bdedf4a0588a086913a799ad9cd177f3fb8f24ec3d"
+    },
+    {
+      "ruta": "app/core/__init__.py",
+      "accion": "CREAR",
+      "sha256": "7555eedfe44718bf6c61125e2fb554a1690b1bbc424abbdcf420145856fb20d9"
+    },
+    {
+      "ruta": "app/core/chat_instructions.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "1e8404a3d1dc38add18c8013b2162bb5e21677bf771b683bc09acadfc3551de4"
+    },
+    {
+      "ruta": "app/core/config.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "d5a0ab69cfd2d7e0b5fdab2f117186446278f2fb1d6114110a4c0c4857a62471"
+    },
+    {
+      "ruta": "app/db/__init__.py",
+      "accion": "CREAR",
+      "sha256": "d19add88f896105adadcebee0d7ff770c2b287dfccc30a4a4e4924593e0387ff"
+    },
+    {
+      "ruta": "app/db/_init_.py",
+      "accion": "CONSERVADO",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "ruta": "app/db/database.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "f4be9b2ff43a858c4ed1e5b97ecd113ef8cdc99d289ecffed1ae3c5c610a011f"
+    },
+    {
+      "ruta": "app/db/models.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "4d18bdd60eca32181effb4a5d7200503c732ba78bbd6e98181c84ac9c4288ee9"
+    },
+    {
+      "ruta": "app/knowledge/__init__.py",
+      "accion": "CREAR",
+      "sha256": "4244c5bdba329671f8378575998efba7e0365f4d096de710fc756898fb2e87e2"
+    },
+    {
+      "ruta": "app/knowledge/__main__.py",
+      "accion": "CREAR",
+      "sha256": "ae2fc13b3241697af5a8abc53ac51f915fa9d6949e21a27776afb80e2eaa5428"
+    },
+    {
+      "ruta": "app/knowledge/service.py",
+      "accion": "CREAR",
+      "sha256": "179193fcb4b5af1f58639a273d32d04d70587c446f4ef3c530f42e55f5c528cd"
+    },
+    {
+      "ruta": "app/main.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "02f4cfdd0522190d1b79e85ad8a76901fb643e4f24cb77b9624b1ebe35854c28"
+    },
+    {
+      "ruta": "app/openai_client.py",
+      "accion": "CONSERVADO",
+      "sha256": "162af1cd3b6466aa39d35c9f6ac85076278023aca5250d756d4186ac2d323dc3"
+    },
+    {
+      "ruta": "app/openai_service.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "d66043343234e26dd8be7450bc02b1f4ca467394d01ec9e413226ceebbe7534e"
+    },
+    {
+      "ruta": "app/schemas.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "a3931fd227af07e7c700234a03c3357e4e30f38246ef0c52354aa35ec9978bdc"
+    },
+    {
+      "ruta": "app/security.py",
+      "accion": "CREAR",
+      "sha256": "75f9bb54100018b802b283503223fa3006c9789a3a7ec05c25d2e6fe75686389"
+    },
+    {
+      "ruta": "app/static/index.html",
+      "accion": "CREAR",
+      "sha256": "08915534f7e8f67899339a4d9b2aed3acdab50acd5b7dc3699083969e17ee95d"
+    },
+    {
+      "ruta": "app/static/soporte.html",
+      "accion": "CREAR",
+      "sha256": "793fd3d7264da4d105896bcac542c75f2315b33021f1b5ef88e679a8d949beb3"
+    },
+    {
+      "ruta": "app/support/__init__.py",
+      "accion": "CREAR",
+      "sha256": "2d5441eb0f0146f60ab0c140d74509ab1b70c30faf899c8714457cb3587b9e88"
+    },
+    {
+      "ruta": "app/support/router.py",
+      "accion": "CREAR",
+      "sha256": "95f8b7bdc490d4548e1f5ceb416c1168a8ecc81aa5e44f0828b558edd384b1ad"
+    },
+    {
+      "ruta": "app/whatsapp/__init__.py",
+      "accion": "CONSERVADO",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "ruta": "app/whatsapp/processor.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "bea65e88b6692a30677b091a6c344e6113a1945a089a0114f7aa0c38a5d9813b"
+    },
+    {
+      "ruta": "app/whatsapp/router.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "3673135b6d360d3bc9b33311e57dc08e41f3d9edc54d16b353c83b4837ce2140"
+    },
+    {
+      "ruta": "app/whatsapp/security.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "af469049916dfe8638f4a6dabaacdb7fbd33d05b076aa73dd81f3c259465a2d0"
+    },
+    {
+      "ruta": "app/whatsapp/service.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "148d1ae896a311fcff77e4ed12b0a5770b1e436528ba8eff194a73dd40fe472b"
+    },
+    {
+      "ruta": "app/whatsapp/webhook_service.py",
+      "accion": "REEMPLAZAR",
+      "sha256": "acf4242c92537e6c98887355d23b6e1f62b65be2dfc7f05979ff797dcb94026b"
+    },
+    {
+      "ruta": "knowledge/README.md",
+      "accion": "CREAR",
+      "sha256": "61aedff5ddbaedef4c1fac7d007bc32055a2958063f7acf4a43fa4612a5a1199"
+    },
+    {
+      "ruta": "knowledge/documentos/.gitkeep",
+      "accion": "CREAR",
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "ruta": "preparar_local.py",
+      "accion": "CREAR",
+      "sha256": "284531250fc5050f041844d7f1f61e72e962eb5b3fb0b0413534a2666442c115"
+    },
+    {
+      "ruta": "readme.md",
+      "accion": "REEMPLAZAR",
+      "sha256": "11486990e68779a11453e458fe18484afcdc2c48f8974d335cd9e26053dfa3ce"
+    },
+    {
+      "ruta": "requirements-dev.txt",
+      "accion": "CREAR",
+      "sha256": "11b0006f4e3d389726c8528c5b6797083f14aeaf1ea854cb961f975ad0ae3b39"
+    },
+    {
+      "ruta": "requirements.txt",
+      "accion": "REEMPLAZAR",
+      "sha256": "c0f80a6fd56fdcfbb1a617e4a5f18ed8ff592f3e1f9b5ae17cdd498e61d717fc"
+    },
+    {
+      "ruta": "tests/conftest.py",
+      "accion": "CREAR",
+      "sha256": "7bafc2df991432d84aab0acc3d65bfdd85ae94c6dd1be4de506fc566ee5cb786"
+    },
+    {
+      "ruta": "tests/test_conversation.py",
+      "accion": "CREAR",
+      "sha256": "c763290a0a1ab180250772627c4ffe43d8b9d3038440934702b9b8e0c89de773"
+    },
+    {
+      "ruta": "tests/test_support.py",
+      "accion": "CREAR",
+      "sha256": "21b9f7d19e8e67a3d5282ac660757d5dfb58e735049556361b00200795ecaf69"
+    },
+    {
+      "ruta": "tests/test_whatsapp.py",
+      "accion": "CREAR",
+      "sha256": "86e47900647b7c35a71dff4399c1cfd0b3511b06010d59c5fb26b0b4c8f0ea45"
+    }
+  ]
+}

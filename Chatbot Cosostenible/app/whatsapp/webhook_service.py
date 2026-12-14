@@ -1,59 +1,296 @@
+"""Cola durable de WhatsApp. Ejecutar un único worker por aplicación."""
+import asyncio
+import json
 import logging
+import re
+import uuid
+from datetime import timedelta
 
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+
+from app.core.config import settings
+from app.db.database import SessionLocal, utcnow
+from app.db.models import WebhookEvent
 from app.whatsapp.processor import procesar_mensaje
-from app.whatsapp.service import send_text
+from app.whatsapp.service import (
+    ErrorEnvioIncierto, ErrorEnvioPermanente, ErrorEnvioTemporal, send_text,
+)
 
 log = logging.getLogger("whatsapp")
-
-# Registro temporal de duplicados. Después se conectará a la BD.
-_vistos: set[str] = set()
+STALE_AFTER_SECONDS = 600
 
 
-async def procesar_webhook(data: dict) -> None:
-    """Lee las notificaciones de Meta y responde a los mensajes."""
-    for entry in data.get("entry", []):
-        for change in entry.get("changes", []):
-            value = change.get("value", {})
-            phone_number_id = value.get("metadata", {}).get(
-                "phone_number_id"
+class PayloadWhatsAppInvalido(ValueError):
+    pass
+
+
+def _lista(valor, nombre):
+    if not isinstance(valor, list):
+        raise PayloadWhatsAppInvalido(f"El campo {nombre} debe ser una lista.")
+    return valor
+
+
+def _objeto(valor, nombre):
+    if not isinstance(valor, dict):
+        raise PayloadWhatsAppInvalido(f"El campo {nombre} debe ser un objeto.")
+    return valor
+
+
+def _numero(valor, nombre):
+    if not isinstance(valor, str) or not re.fullmatch(r"[0-9]{1,64}", valor):
+        raise PayloadWhatsAppInvalido(f"El campo {nombre} no es válido.")
+    return valor
+
+
+def _extraer_eventos(data: dict) -> list[dict]:
+    _objeto(data, "notificación")
+    if data.get("object") not in (None, "whatsapp_business_account"):
+        raise PayloadWhatsAppInvalido("Objeto de notificación no compatible.")
+    eventos = []
+    for entry in _lista(data.get("entry", []), "entry"):
+        _objeto(entry, "entry")
+        for change in _lista(entry.get("changes", []), "changes"):
+            _objeto(change, "change")
+            value = _objeto(change.get("value", {}), "value")
+            for estado in _lista(value.get("statuses", []), "statuses"):
+                _objeto(estado, "status")
+                if isinstance(estado.get("status"), str) and estado["status"] in {"sent", "delivered", "read", "failed"}:
+                    log.info("Notificación de estado de WhatsApp: %s", estado["status"])
+            mensajes = _lista(value.get("messages", []), "messages")
+            if not mensajes:
+                continue
+            metadata = _objeto(value.get("metadata", {}), "metadata")
+            phone_id = _numero(metadata.get("phone_number_id"), "phone_number_id")
+            for mensaje in mensajes:
+                _objeto(mensaje, "message")
+                event_id = mensaje.get("id")
+                if not isinstance(event_id, str) or not event_id.strip() or len(event_id) > 160:
+                    raise PayloadWhatsAppInvalido("El identificador del mensaje no es válido.")
+                cliente = _numero(mensaje.get("from"), "from")
+                if len(f"{phone_id}:{cliente}") > 128:
+                    raise PayloadWhatsAppInvalido("El identificador combinado del cliente es demasiado largo.")
+                tipo = mensaje.get("type")
+                if not isinstance(tipo, str) or not tipo.strip() or len(tipo) > 30:
+                    raise PayloadWhatsAppInvalido("El tipo del mensaje no es válido.")
+                texto = ""
+                if tipo == "text":
+                    texto = _objeto(mensaje.get("text"), "text").get("body")
+                    if not isinstance(texto, str):
+                        raise PayloadWhatsAppInvalido("El texto del mensaje no es válido.")
+                    if len(texto) > 4000:
+                        tipo = "text_too_long"
+                        texto = texto[:20000]
+                    elif not texto.strip():
+                        tipo = "text_empty"
+                eventos.append({
+                    "id": event_id, "kind": "inbound", "phone_number_id": phone_id,
+                    "client_id": cliente, "text": texto, "payload_type": tipo,
+                    "status": "pending", "attempts": 0, "available_at": utcnow(),
+                })
+                if len(eventos) > 100:
+                    raise PayloadWhatsAppInvalido("La notificación contiene demasiados mensajes.")
+    return eventos
+
+
+async def procesar_webhook(data: dict) -> int:
+    """Confirma únicamente después del commit; nunca llama a IA o a Meta aquí."""
+    eventos = _extraer_eventos(data)
+    cantidad = 0
+    with SessionLocal() as db:
+        with db.begin():
+            for datos in eventos:
+                try:
+                    with db.begin_nested():
+                        db.add(WebhookEvent(**datos))
+                        db.flush()
+                    cantidad += 1
+                except IntegrityError:
+                    if db.get(WebhookEvent, datos["id"]) is None:
+                        raise
+    return cantidad
+
+
+def enqueue_operator_reply(
+    phone_number_id: str, cliente: str, texto: str, conversation_id: str, *, db=None,
+) -> str:
+    """Permite usar la transacción del panel para guardar mensaje y cola juntos."""
+    _numero(phone_number_id, "phone_number_id")
+    _numero(cliente, "cliente")
+    if not isinstance(texto, str) or not texto.strip() or len(texto) > 4000:
+        raise ValueError("La respuesta debe contener entre 1 y 4000 caracteres.")
+    event_id = "operator:" + uuid.uuid4().hex
+    evento = WebhookEvent(
+        id=event_id, kind="operator", phone_number_id=phone_number_id,
+        client_id=cliente, text=texto.strip(), payload_type="text",
+        conversation_id=conversation_id, status="pending", attempts=0,
+        available_at=utcnow(), reply_text=texto.strip(),
+    )
+    if db is not None:
+        db.add(evento)
+        db.flush()
+    else:
+        with SessionLocal() as session:
+            session.add(evento)
+            session.commit()
+    return event_id
+
+
+def recuperar_eventos_abandonados() -> int:
+    """Un envío interrumpido puede haberse entregado: requiere revisión humana."""
+    now = utcnow()
+    cutoff = now - timedelta(seconds=STALE_AFTER_SECONDS)
+    with SessionLocal() as db:
+        procesando = db.execute(
+            update(WebhookEvent)
+            .where(WebhookEvent.status == "processing", WebhookEvent.locked_at < cutoff,
+                   WebhookEvent.attempts < settings.MAX_QUEUE_ATTEMPTS)
+            .values(status="retry", available_at=now, locked_at=None, updated_at=now,
+                    error="Se recuperó una preparación interrumpida; se conserva su respuesta.")
+        ).rowcount
+        agotados = db.execute(
+            update(WebhookEvent)
+            .where(WebhookEvent.status == "processing", WebhookEvent.locked_at < cutoff,
+                   WebhookEvent.attempts >= settings.MAX_QUEUE_ATTEMPTS)
+            .values(status="failed", locked_at=None, updated_at=now,
+                    error="Se agotaron los intentos de preparación tras una interrupción.")
+        ).rowcount
+        enviando = db.execute(
+            update(WebhookEvent)
+            .where(WebhookEvent.status == "sending", WebhookEvent.locked_at < cutoff)
+            .values(status="uncertain", locked_at=None, updated_at=now,
+                    error="El proceso se interrumpió durante el envío. Verifica la entrega antes de reenviar.")
+        ).rowcount
+        db.commit()
+    return procesando + enviando + agotados
+
+
+def _registrar_error(event_id: str, texto: str, *, reintentar=False, incierto=False):
+    with SessionLocal() as db:
+        evento = db.get(WebhookEvent, event_id)
+        if evento is None:
+            return
+        now = utcnow()
+        if incierto:
+            evento.status = "uncertain"
+        elif reintentar and evento.attempts < settings.MAX_QUEUE_ATTEMPTS:
+            evento.status = "retry"
+            evento.available_at = now + timedelta(seconds=min(300, 5 * 2 ** (evento.attempts - 1)))
+        else:
+            evento.status = "failed"
+        evento.error = texto[:1000]
+        evento.locked_at = None
+        evento.updated_at = now
+        db.commit()
+
+
+async def process_pending_once() -> bool:
+    """Reclama un evento por comparación y cambio de estado en la base de datos."""
+    now = utcnow()
+    with SessionLocal() as db:
+        event_id = db.scalar(
+            select(WebhookEvent.id)
+            .where(WebhookEvent.status.in_(("pending", "retry")),
+                   WebhookEvent.available_at <= now)
+            .order_by(WebhookEvent.created_at, WebhookEvent.id).limit(1)
+        )
+        if event_id is None:
+            return False
+        reclamo = db.execute(
+            update(WebhookEvent)
+            .where(WebhookEvent.id == event_id,
+                   WebhookEvent.status.in_(("pending", "retry")),
+                   WebhookEvent.available_at <= now)
+            .values(status="processing", attempts=WebhookEvent.attempts + 1,
+                    locked_at=now, updated_at=now)
+        )
+        db.commit()
+        if reclamo.rowcount != 1:
+            return False
+        evento = db.get(WebhookEvent, event_id)
+        datos = {k: getattr(evento, k) for k in (
+            "id", "kind", "phone_number_id", "client_id", "text", "payload_type",
+            "conversation_id", "reply_text", "result_json",
+        )}
+
+    if datos["reply_text"] is None:
+        try:
+            resultado = await procesar_mensaje(
+                datos["phone_number_id"], datos["client_id"], datos["text"],
+                external_id=datos["id"], payload_type=datos["payload_type"],
+                conversacion_id=datos["conversation_id"],
             )
+            resultado = resultado.model_dump(mode="json") if hasattr(resultado, "model_dump") else resultado
+            if not isinstance(resultado, dict):
+                raise ValueError("Resultado de conversación no válido")
+            enviar = resultado.get("enviar_respuesta", True)
+            respuesta = resultado.get("respuesta", "")
+            if enviar and (not isinstance(respuesta, str) or not respuesta.strip() or len(respuesta) > 4000):
+                raise ValueError("Respuesta no válida para WhatsApp")
+            with SessionLocal() as db:
+                evento = db.get(WebhookEvent, event_id)
+                evento.reply_text = respuesta
+                evento.result_json = json.dumps(resultado, ensure_ascii=False)
+                evento.conversation_id = resultado.get("conversacion_id") or evento.conversation_id
+                evento.updated_at = utcnow()
+                if not enviar:
+                    evento.status = "done"
+                    evento.locked_at = None
+                db.commit()
+            if not enviar:
+                return True
+            datos["reply_text"] = respuesta
+        except Exception as error:
+            log.warning("No se pudo preparar una respuesta: %s", type(error).__name__)
+            _registrar_error(event_id, "No se pudo preparar la respuesta. Revisa la configuración.", reintentar=True)
+            return True
 
-            for estado in value.get("statuses", []):
-                log.info(
-                    "Estado %s -> %s (número %s)",
-                    estado.get("id"),
-                    estado.get("status"),
-                    phone_number_id,
-                )
+    with SessionLocal() as db:
+        db.execute(update(WebhookEvent).where(WebhookEvent.id == event_id).values(
+            status="sending", locked_at=utcnow(), updated_at=utcnow(),
+        ))
+        db.commit()
+    try:
+        enviado = await send_text(datos["phone_number_id"], datos["client_id"], datos["reply_text"])
+        outbound_id = enviado["messages"][0]["id"]
+    except ErrorEnvioTemporal as error:
+        _registrar_error(event_id, str(error), reintentar=True)
+    except ErrorEnvioPermanente as error:
+        _registrar_error(event_id, str(error))
+    except ErrorEnvioIncierto as error:
+        _registrar_error(event_id, str(error), incierto=True)
+    except Exception as error:
+        log.warning("No se pudo confirmar un envío: %s", type(error).__name__)
+        _registrar_error(event_id, "No se pudo confirmar la entrega. Revisa antes de reenviar.", incierto=True)
+    else:
+        with SessionLocal() as db:
+            evento = db.get(WebhookEvent, event_id)
+            evento.status = "done"
+            evento.outbound_id = outbound_id
+            evento.error = None
+            evento.locked_at = None
+            evento.updated_at = utcnow()
+            db.commit()
+    return True
 
-            for mensaje in value.get("messages", []):
-                if mensaje["id"] in _vistos:
-                    continue
 
-                _vistos.add(mensaje["id"])
-                cliente = mensaje["from"]
-
-                texto = (
-                    mensaje.get("text", {}).get("body", "")
-                    if mensaje.get("type") == "text"
-                    else ""
-                )
-
-                log.info(
-                    "Mensaje de %s al número %s: %s",
-                    cliente,
-                    phone_number_id,
-                    texto,
-                )
-
-                respuesta = await procesar_mensaje(
-                    phone_number_id,
-                    cliente,
-                    texto,
-                )
-
-                await send_text(
-                    phone_number_id,
-                    cliente,
-                    respuesta,
-                )
+async def run_worker(stop_event: asyncio.Event):
+    """Worker sencillo del MVP; el almacenamiento permite recuperar reinicios."""
+    proxima_recuperacion = 0.0
+    loop = asyncio.get_running_loop()
+    while not stop_event.is_set():
+        try:
+            if loop.time() >= proxima_recuperacion:
+                recuperar_eventos_abandonados()
+                proxima_recuperacion = loop.time() + 60.0
+            procesado = await process_pending_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.error("Worker no disponible temporalmente: %s", type(error).__name__)
+            procesado = False
+        if not procesado:
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=1.0)
+            except asyncio.TimeoutError:
+                pass
