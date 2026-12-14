@@ -19,7 +19,7 @@ def crear_cliente_openai() -> AsyncOpenAI:
         )
 
     return AsyncOpenAI(
-        api_key=settings.OPENAI_API_KEY,
-        timeout=30.0,
-        max_retries=0,
+    api_key=settings.OPENAI_API_KEY,
+    timeout=90.0,
+    max_retries=2,
     )

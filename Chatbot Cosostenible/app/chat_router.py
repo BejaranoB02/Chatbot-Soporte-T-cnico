@@ -1,36 +1,30 @@
-from fastapi import APIRouter, HTTPException
-from openai import APIError
-from pydantic import ValidationError
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.chat_service import responder_simulado
-from app.openai_client import ErrorConfiguracionOpenAI
-from app.openai_service import ErrorRespuestaOpenAI, responder_openai
+from app.conversation_service import obtener_historial, responder_conversacion
+from app.core.config import settings
 from app.schemas import ConsultaChat, RespuestaChat
+from app.security import require_chat_access
 
-router = APIRouter(prefix="/chat", tags=["Chat"])
+router = APIRouter(prefix="/chat", tags=["Chat"], dependencies=[Depends(require_chat_access)])
+
+
+@router.post("/mensaje", response_model=RespuestaChat)
+async def consultar(consulta: ConsultaChat):
+    return await responder_conversacion(consulta)
 
 
 @router.post("/simulado", response_model=RespuestaChat)
-def consultar_simulado(consulta: ConsultaChat) -> RespuestaChat:
-    return responder_simulado(consulta)
+async def consultar_simulado(consulta: ConsultaChat):
+    return await responder_conversacion(consulta, mode="simulado")
 
 
 @router.post("/openai", response_model=RespuestaChat)
-async def consultar_openai(consulta: ConsultaChat) -> RespuestaChat:
-    try:
-        return await responder_openai(consulta)
-    except ErrorConfiguracionOpenAI as error:
-        raise HTTPException(
-            status_code=503,
-            detail=str(error),
-        ) from error
-    except (ErrorRespuestaOpenAI, ValidationError) as error:
-        raise HTTPException(
-            status_code=502,
-            detail="No se recibió una respuesta válida de OpenAI.",
-        ) from error
-    except APIError as error:
-        raise HTTPException(
-            status_code=502,
-            detail="No fue posible completar la consulta a OpenAI.",
-        ) from error
+async def consultar_openai(consulta: ConsultaChat):
+    if not settings.OPENAI_API_KEY.strip() or not settings.OPENAI_MODEL.strip():
+        raise HTTPException(503, "Configura OPENAI_API_KEY y OPENAI_MODEL en .env para usar esta ruta.")
+    return await responder_conversacion(consulta, mode="openai")
+
+
+@router.get("/conversaciones/{conversacion_id}")
+def historial(conversacion_id: str, cliente_id: str = Query(min_length=1, max_length=128)):
+    return obtener_historial(conversacion_id, cliente_id)
