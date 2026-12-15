@@ -1,34 +1,25 @@
-# Configuración y copias con credenciales
-.env*
+__pycache__/
+*.pyc
+.venv/
+.env
+/data/
+*.db
+*.db-wal
+*.db-shm
+# Base de conocimiento local
+/knowledge/documentos/
+
+# Credenciales
+.env
+.env.*
 !.env.example
 
-# Base local, tokens de acceso y archivos operativos
-data/
+# Bases de datos
 *.db
 *.sqlite
 *.sqlite3
-*.db-shm
-*.db-wal
 
-# Python
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.coverage
-htmlcov/
-.venv/
-venv/
-
-# Node y editores
-node_modules/
-.vscode/
-.idea/
-
-# Sistema y logs
-.DS_Store
-Thumbs.db
+# Archivos temporales
 *.log
-
-# Documentos aprobados: se administran por separado del codigo.
-knowledge/documentos/*
-!knowledge/documentos/.gitkeep
+__pycache__/
+.venv/
