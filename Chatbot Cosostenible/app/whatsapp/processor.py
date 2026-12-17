@@ -1,9 +1,10 @@
 """Conecta los mensajes de WhatsApp con el servicio común de conversación."""
+from datetime import timedelta
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.database import SessionLocal, utcnow
-from app.db.models import Conversation, Message
+from app.db.models import Conversation, Message, ChatContext, ClientProfile, TechnicalIntake, WebhookEvent
 from app.schemas import ConsultaChat
 
 
@@ -22,6 +23,18 @@ def _respuesta_sin_texto(phone_number_id, cliente, texto, external_id, payload_t
             db.add(conversacion)
             db.flush()
         if previo is None:
+            event=db.get(WebhookEvent,external_id) if external_id else None
+            received=event.created_at if event else utcnow()
+            context=db.get(ChatContext,conversacion.id)
+            if context is None:
+                last=db.scalar(select(Message).where(Message.conversation_id==conversacion.id,Message.role=='user').order_by(Message.id.desc()).limit(1))
+                context=ChatContext(conversation_id=conversacion.id,start_after_id=0,last_inbound_at=last.created_at if last else None); db.add(context)
+            if conversacion.state!='human' and context.last_inbound_at and received-context.last_inbound_at>=timedelta(hours=settings.CHAT_RESET_HOURS):
+                context.start_after_id=db.scalar(select(Message.id).where(Message.conversation_id==conversacion.id).order_by(Message.id.desc()).limit(1)) or 0
+                for model in (ClientProfile,TechnicalIntake):
+                    row=db.get(model,conversacion.id)
+                    if row is not None: db.delete(row)
+            context.last_inbound_at=max(received,context.last_inbound_at or received)
             contenido = texto if payload_type == "text_too_long" else f"[{payload_type}] Mensaje sin texto utilizable; archivo no procesado."
             db.add(Message(conversation_id=conversacion.id, role="user", content=contenido,
                            sources="[]", external_id=external_id))

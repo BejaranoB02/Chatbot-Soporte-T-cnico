@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, update
 
+from app.core.config import settings
 from app.db.database import SessionLocal, utcnow
 from app.db.models import Conversation, Message, SupportCase, WebhookEvent, ClientProfile
 from app.registro import datos_soporte, datos_tecnicos
@@ -169,6 +170,8 @@ def responder_caso(case_id: int, body: RespuestaOperador):
 
         event_id = None
         if conversation.channel == "whatsapp":
+            if settings.SUPPORT_INTEGRATION:
+                raise HTTPException(409, "Atiende WhatsApp desde la nueva plataforma /soporte/.")
             phone_id, separator, client_id = conversation.client_id.partition(":")
             if not separator or not phone_id.isdigit() or not client_id.isdigit():
                 raise HTTPException(409, "La conversación no tiene un destinatario de WhatsApp válido.")
@@ -215,9 +218,11 @@ def cerrar_caso(case_id: int):
         case = db.get(SupportCase, case_id)
         if case is None:
             raise HTTPException(404, "El caso no existe.")
+        conversation = db.get(Conversation, case.conversation_id)
+        if settings.SUPPORT_INTEGRATION and conversation and conversation.channel == "whatsapp":
+            raise HTTPException(409, "Cierra WhatsApp desde la nueva plataforma /soporte/.")
         case.state = "closed"
         case.updated_at = utcnow()
-        conversation = db.get(Conversation, case.conversation_id)
         if conversation:
             other = db.scalar(
                 select(SupportCase.id).where(

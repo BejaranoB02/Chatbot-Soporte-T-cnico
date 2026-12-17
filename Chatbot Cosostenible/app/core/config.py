@@ -67,6 +67,8 @@ class Settings:
 
     OPENAI_API_KEY = _value("OPENAI_API_KEY")
     OPENAI_MODEL = _value("OPENAI_MODEL")
+    SUPPORT_INTEGRATION = _value("SUPPORT_INTEGRATION", "0") == "1"
+    CHAT_RESET_HOURS = _positive_int("CHAT_RESET_HOURS", 12)
     MAX_HISTORY_MESSAGES = _positive_int("MAX_HISTORY_MESSAGES", 12)
     MAX_OUTPUT_TOKENS = _positive_int("MAX_OUTPUT_TOKENS", 700)
     KNOWLEDGE_DIR = _knowledge_dir()
@@ -83,6 +85,8 @@ class Settings:
     ADMIN_API_TOKEN = _value("ADMIN_API_TOKEN")
     CHAT_API_TOKEN = _value("CHAT_API_TOKEN")
     RATE_LIMIT_PER_MINUTE = _positive_int("RATE_LIMIT_PER_MINUTE", 20)
+    WHATSAPP_FLOW_ID = _value("WHATSAPP_FLOW_ID")
+    WHATSAPP_FLOW_SCREEN = _value("WHATSAPP_FLOW_SCREEN", "SURVEY")
     MAX_QUEUE_ATTEMPTS = _positive_int("MAX_QUEUE_ATTEMPTS", 3)
 
 

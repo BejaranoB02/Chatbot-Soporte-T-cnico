@@ -5,6 +5,7 @@ import logging
 import re
 from contextlib import asynccontextmanager
 from uuid import uuid4
+from datetime import timedelta
 
 from fastapi import HTTPException
 from openai import APIError
@@ -13,7 +14,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.database import SessionLocal, utcnow
-from app.db.models import Conversation, Message, SupportCase, ClientProfile, TechnicalIntake
+from app.db.models import Conversation, Message, SupportCase, ClientProfile, TechnicalIntake, ChatContext, WebhookEvent
 from app.registro import registrar, respuesta_simple, datos_tecnicos, texto_tecnico, guardar_datos_urgentes, contexto_tecnico
 from app.knowledge.service import buscar_documentos, normalizar, referencias, _modelos_consulta, _tema, _SERIES
 from app.openai_client import ErrorConfiguracionOpenAI
@@ -189,7 +190,24 @@ async def responder_conversacion(
                     raise HTTPException(409, "Identificador de mensaje duplicado.")
             else:
                 entrante = None
+            # Use arrival time, not generation time, for delayed WhatsApp messages.
+            event = db.get(WebhookEvent, external_id) if external_id else None
+            received = event.created_at if event else utcnow()
+            context = db.get(ChatContext, conv_id)
+            if context is None:
+                previous = db.scalar(select(Message).where(Message.conversation_id == conv_id, Message.role == "user").order_by(Message.id.desc()).limit(1))
+                context = ChatContext(conversation_id=conv_id, start_after_id=0, last_inbound_at=previous.created_at if previous else None)
+                db.add(context)
             if entrante is None:
+                if (conv.state != "human" and context.last_inbound_at is not None
+                        and received - context.last_inbound_at >= timedelta(hours=settings.CHAT_RESET_HOURS)):
+                    last = db.scalar(select(Message.id).where(Message.conversation_id == conv_id).order_by(Message.id.desc()).limit(1))
+                    context.start_after_id = last or 0
+                    for model in (ClientProfile, TechnicalIntake):
+                        row = db.get(model, conv_id)
+                        if row is not None: db.delete(row)
+                    db.flush()
+                context.last_inbound_at = max(received, context.last_inbound_at or received)
                 entrante = Message(conversation_id=conv_id, role="user", content=consulta.mensaje, external_id=external_id)
                 db.add(entrante)
                 db.flush()
@@ -202,6 +220,18 @@ async def responder_conversacion(
             perfil = db.get(ClientProfile, conv_id)
             if not atendiendo:
                 resultado_previo = _prioridad_local(consulta, modo)
+                # Only an explicit confirmation to the previous resolution question closes a case.
+                previous_reply = db.scalar(select(Message).where(Message.conversation_id==conv_id, Message.id<input_id, Message.id>context.start_after_id, Message.role=='assistant').order_by(Message.id.desc()).limit(1))
+                if resultado_previo is None and previous_reply:
+                    question = normalizar(previous_reply.content)
+                    answer = normalizar(consulta.mensaje).strip(' !?.¿¡')
+                    asked = bool(re.search(r'(?:resolv|resolver|solucion|funcion)[^?]{0,100}\?', question))
+                    yes = answer in {'si','si gracias','si funciono','si se soluciono','ya funciona','solucionado','ya se soluciono','ya quedo'}
+                    no = answer in {'no','no funciono','no se soluciono','sigue igual','no me sirvio','no funciona'}
+                    if asked and yes:
+                        resultado_previo=RespuestaChat(respuesta='¡Gracias por confirmar! Nos alegra que tu consulta se haya solucionado.',modo=modo,requiere_escalamiento=False,resuelto_por_bot=True)
+                    elif asked and no:
+                        resultado_previo=RespuestaChat(respuesta='Voy a transferir tu caso a un técnico de soporte.',modo=modo,requiere_escalamiento=True)
                 if resultado_previo is not None:
                     perfil = guardar_datos_urgentes(db, conv_id, consulta.mensaje)
                 if resultado_previo is None:
@@ -223,7 +253,7 @@ async def responder_conversacion(
                             simple = respuesta_simple(pregunta)
                             if simple:
                                 resultado_previo = RespuestaChat(respuesta=simple, modo=modo, requiere_escalamiento=False)
-            filtro = [Message.conversation_id == conv_id, Message.id < input_id,
+            filtro = [Message.conversation_id == conv_id, Message.id < input_id, Message.id > context.start_after_id,
                       Message.role.in_(["user", "assistant", "operator"])]
             if perfil is not None and perfil.registration_end_id is not None:
                 filtro.append(Message.id > perfil.registration_end_id)
@@ -297,7 +327,7 @@ async def responder_conversacion(
                     caso = SupportCase(conversation_id=conv_id, state="open", reason=resultado.respuesta[:1000], summary=resumen[:3500])
                     db.add(caso)
                     db.flush()
-                    resultado.respuesta = resultado.respuesta[:3400] + f"\n\nCaso #{caso.id} registrado en la bandeja de soporte."
+                    resultado.respuesta = resultado.respuesta[:3400] + ("\n\nCaso registrado en la bandeja de soporte." if settings.SUPPORT_INTEGRATION and canal=="whatsapp" else f"\n\nCaso #{caso.id} registrado en la bandeja de soporte.")
                     resultado.enviar_respuesta = True
                 conv.state = "human"
                 resultado.caso_id = caso.id

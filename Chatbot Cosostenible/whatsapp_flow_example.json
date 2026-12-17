@@ -1,0 +1,114 @@
+{
+  "version": "7.2",
+  "screens": [
+    {
+      "id": "SURVEY",
+      "title": "Encuesta de soporte",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "survey",
+            "children": [
+              {
+                "type": "TextHeading",
+                "text": "Califica nuestra atención"
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "rating",
+                "label": "¿Cómo calificas la atención?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "5",
+                    "title": "5 - Excelente"
+                  },
+                  {
+                    "id": "4",
+                    "title": "4 - Buena"
+                  },
+                  {
+                    "id": "3",
+                    "title": "3 - Regular"
+                  },
+                  {
+                    "id": "2",
+                    "title": "2 - Mala"
+                  },
+                  {
+                    "id": "1",
+                    "title": "1 - Muy mala"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "resolved",
+                "label": "¿Solucionamos tu consulta?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "yes",
+                    "title": "Sí"
+                  },
+                  {
+                    "id": "partial",
+                    "title": "Parcialmente"
+                  },
+                  {
+                    "id": "no",
+                    "title": "No"
+                  }
+                ]
+              },
+              {
+                "type": "RadioButtonsGroup",
+                "name": "speed",
+                "label": "¿Cómo fue el tiempo de atención?",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "fast",
+                    "title": "Rápido"
+                  },
+                  {
+                    "id": "normal",
+                    "title": "Aceptable"
+                  },
+                  {
+                    "id": "slow",
+                    "title": "Demorado"
+                  }
+                ]
+              },
+              {
+                "type": "TextArea",
+                "name": "comment",
+                "label": "Comentarios (opcional)",
+                "required": false
+              },
+              {
+                "type": "Footer",
+                "label": "Enviar encuesta",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "rating": "${form.rating}",
+                    "resolved": "${form.resolved}",
+                    "speed": "${form.speed}",
+                    "comment": "${form.comment}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

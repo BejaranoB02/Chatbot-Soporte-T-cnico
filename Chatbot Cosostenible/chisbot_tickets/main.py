@@ -4,6 +4,7 @@ from urllib.error import HTTPError
 from contextlib import contextmanager, asynccontextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Depends, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -11,8 +12,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
+load_dotenv(Path(__file__).resolve().parents[1]/'.env',override=False)
 DB = Path(os.getenv('CHISBOT_TICKET_DB', 'data/tickets_v1.db'))
-STAGES = ['En espera','En proceso','Escalado','Garantía o reparación','Resuelto']
+BOT_STAGE = 'Creado por chatbot'
+TRANSFER_STAGE = 'Transferido por chatbot'
+STAGES = ['En espera','En proceso','Escalado','Garantía o reparación','Resuelto',BOT_STAGE,TRANSFER_STAGE]
 EQUIPMENT_TYPES = ['Inversor','Batería','Controlador','Micro-Inversor','Accesorio']
 SUPPORT_TYPES = ['Asesoramiento','Validación de instalación','Configuración','Pruebas en laboratorio','Actualización','Tarea designada','Plataforma']
 CATALOG = [{'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 10A Verde'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 20A Verde'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 30A Verde'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 40A Verde'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 60A Verde'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 10A Naranja'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 20A Naranja'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 30A Naranja'}, {'marca': 'Sin identificar', 'tipo_equipo': 'Controlador', 'referencia': 'Controlador 40A Naranja'}, {'marca': 'SRNE', 'tipo_equipo': 'Batería', 'referencia': 'SRNE Bateria rack 100A-51.2V'}, {'marca': 'SRNE', 'tipo_equipo': 'Batería', 'referencia': 'SRNE Batería 51.2 205Ah Modular'}, {'marca': 'SRNE', 'tipo_equipo': 'Batería', 'referencia': 'SRNE Batería 51.2V 100Ah modular'}, {'marca': 'SRNE', 'tipo_equipo': 'Batería', 'referencia': 'SRNE Batería 51.2V 314Ah modular'}, {'marca': 'SRNE', 'tipo_equipo': 'Batería', 'referencia': 'SRNE Batería 51.2V 200Ah modular'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor cargador 3000W Mppt60A'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor cargador 3000W Mppt80A'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor cargador 3500W HF'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor cargador 5000W  HYP'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor cargador 6500W ASP'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor cargador 10000W ASP'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor hibrido 6000W'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor hibrido 8800W'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor hibrido 10000W'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor hibrido 12000W'}, {'marca': 'SRNE', 'tipo_equipo': 'Inversor', 'referencia': 'SRNE Inversor hibrido 18000W'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador SHINNER 20A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador SHINNER 30A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador SHINNER 40A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador ML 20A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador ML 30A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador ML 40A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador ML 60A'}, {'marca': 'SRNE', 'tipo_equipo': 'Controlador', 'referencia': 'SRNE Controlador MF 60A'}, {'marca': 'SRNE', 'tipo_equipo': 'Accesorio', 'referencia': 'SRNE ACCESORIO (WIFI, CT)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT 6000W 48V LF'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT 2000W 24V LF'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT Inversor cargador 1200W 12V'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT Inversor cargador 1200W 24V'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT Inversor cargador 1600W 12V'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT Inversor cargador 1600W 24V'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT Inversor cargador 2400W 24V'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Inversor', 'referencia': 'GREENPOINT Inversor cargador 2400W 12V'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria GEL 12V  100AH'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria Monoblock 25.6V  150AH'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria Monoblock 12.6V  100AH'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria tipo Rack 100AH (GP-5120-RT Modelo Nuevo)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria tipo Rack 100AH (Modelo antiguo)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria tipo Rack 100AH (ESS-KS7-16100)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria tipo Rack 200AH (ESS-KS7-16200)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria Modular 100AH (ES-BOX12)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria Modular 200AH (ES-BOX12 PLUS)'}, {'marca': 'GREENPOINT', 'tipo_equipo': 'Batería', 'referencia': 'GREENPOINT Bateria Modular 314AH (ES-BOX12 PLUS)'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X1 Mini 3300W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X1 BOOST 5000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X1 BOOST 6000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X1 SMART 8000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X1 SMART 10000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 MIC 6000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 MIC 8000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 PRO 10000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 PRO 15000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 MGA 20000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 MGA 25000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 MGA 30000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 MGA 35000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 FOTH LV 50000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 FOTH LV 60000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 FOTH LV 70000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Inversor', 'referencia': 'SOLAX X3 FOTH LV 100000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Micro-Inversor', 'referencia': 'SOLAX MICROINVERSOR 2000W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Micro-Inversor', 'referencia': 'SOLAX MICROINVERSOR 2200W'}, {'marca': 'SOLAX', 'tipo_equipo': 'Accesorio', 'referencia': 'SOLAX DATAHUB'}, {'marca': 'SOLAX', 'tipo_equipo': 'Accesorio', 'referencia': 'SOLAX ACCESORIO (METER, CT, BRIDGE WIFI)'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ S3-R6 - 5000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ S3-R6 - 6000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ S3-R6 - 8000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ S3-R6 - 10000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 6000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 8000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 10000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 15000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 20000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 25000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T2-R6 - 30000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T6-C6 - 50000W'}, {'marca': 'SAJ', 'tipo_equipo': 'Inversor', 'referencia': 'SAJ T6-C6 - 75000W'}, {'marca': 'BELTTT', 'tipo_equipo': 'Inversor', 'referencia': 'BELTTT ONDA PURA INVERSOR'}, {'marca': 'BELTTT', 'tipo_equipo': 'Inversor', 'referencia': 'BELTTT INVERSOR CARGADOR'}, {'marca': 'SAJ', 'tipo_equipo': 'Accesorio', 'referencia': 'SAJ ACCESORIO (METER, CT, WIFI)'}, {'marca': 'SRNE', 'tipo_equipo': '', 'referencia': 'SRNE (Plataforma)'}, {'marca': 'GOODWE', 'tipo_equipo': 'Inversor', 'referencia': 'GOODWE DNS 5000W - 6000W'}, {'marca': 'GOODWE', 'tipo_equipo': 'Inversor', 'referencia': 'GOODWE MS 8500W - 10000W'}, {'marca': 'GOODWE', 'tipo_equipo': 'Inversor', 'referencia': 'GOODWE SDT 17000W - 23000W'}, {'marca': 'GOODWE', 'tipo_equipo': 'Inversor', 'referencia': 'GOODWE SMT 37500W'}, {'marca': 'GOODWE', 'tipo_equipo': 'Inversor', 'referencia': 'GOODWE GT 50000W - 75000W'}, {'marca': 'GOODWE', 'tipo_equipo': 'Accesorio', 'referencia': 'GOODWE ACCESORIO (METER, CT, WIFI)'}, {'marca': 'TSUN', 'tipo_equipo': 'Micro-Inversor', 'referencia': 'TSUN MICROINVERSOR 2250W'}, {'marca': 'TSUN', 'tipo_equipo': 'Micro-Inversor', 'referencia': 'TSUN MICROINVERSOR 3000W'}, {'marca': 'TSUN', 'tipo_equipo': 'Accesorio', 'referencia': 'DTU TSUN'}]
@@ -46,6 +50,8 @@ def init():
         CREATE TABLE IF NOT EXISTS help(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), ticket_id INTEGER REFERENCES tickets(id), kind TEXT NOT NULL, reason TEXT NOT NULL, created TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Pendiente', resolution TEXT DEFAULT '');
         CREATE TABLE IF NOT EXISTS surveys(id INTEGER PRIMARY KEY, ticket_id INTEGER UNIQUE NOT NULL REFERENCES tickets(id), agent_id INTEGER REFERENCES users(id), token TEXT UNIQUE NOT NULL, requested TEXT NOT NULL, answered TEXT, rating INTEGER CHECK(rating BETWEEN 1 AND 5), resolved TEXT, speed TEXT, comment TEXT, source TEXT NOT NULL);
         ''')
+        if 'delivery' not in {r['name'] for r in c.execute('PRAGMA table_info(surveys)')}:
+            c.execute("ALTER TABLE surveys ADD COLUMN delivery TEXT NOT NULL DEFAULT 'Pendiente'")
         if 'tipo_equipo' not in {r['name'] for r in c.execute('PRAGMA table_info(tickets)')}:
             c.execute("ALTER TABLE tickets ADD COLUMN tipo_equipo TEXT NOT NULL DEFAULT ''")
         # Backfill exact catalog matches only; leave historic labels untouched.
@@ -64,12 +70,12 @@ def log(c,tid,actor,event,detail=''):
     c.execute('INSERT INTO history(ticket_id,actor,event,detail,created) VALUES(?,?,?,?,?)',(tid,actor,event,detail,now()))
 def assign(c):
     # Atomic assignment under BEGIN IMMEDIATE; count every unresolved case equally.
-    for r in c.execute("""SELECT u.id,u.capacity,COUNT(t.id) load FROM users u LEFT JOIN tickets t ON t.assigned=u.id AND t.stage!='Resuelto' WHERE u.role='agent' AND u.availability='Disponible' GROUP BY u.id HAVING COUNT(t.id)<u.capacity ORDER BY load,u.last_assigned,u.id LIMIT 1"""):
+    for r in c.execute("""SELECT u.id,u.capacity,COUNT(t.id) load FROM users u LEFT JOIN tickets t ON t.assigned=u.id AND t.stage NOT IN ('Resuelto','Creado por chatbot') WHERE u.role='agent' AND u.availability='Disponible' GROUP BY u.id HAVING COUNT(t.id)<u.capacity ORDER BY load,u.last_assigned,u.id LIMIT 1"""):
         c.execute('UPDATE users SET last_assigned=? WHERE id=?',(now(),r['id'])); return r['id']
     return None
 
 def drain(c):
-    for row in c.execute("SELECT id FROM tickets WHERE assigned IS NULL AND stage!='Resuelto' ORDER BY created,id").fetchall():
+    for row in c.execute("SELECT id FROM tickets WHERE assigned IS NULL AND stage NOT IN ('Resuelto','Creado por chatbot') ORDER BY created,id").fetchall():
         uid=assign(c)
         if uid is None: break
         c.execute('UPDATE tickets SET assigned=?,updated=? WHERE id=?',(uid,now(),row['id'])); log(c,row['id'],None,'Asignación automática',str(uid))
@@ -176,9 +182,15 @@ def catalog(u=Depends(current)):
 def tickets(q:str='',stage:str='',agent:str='',start:str='',end:str='',brand:str='',equipment:str='',support:str='',reference:str='',u=Depends(current)):
     with db() as c: return list_rows(c,u,q,stage,agent,start,end,brand,equipment,support,reference)
 def outbound_config():
+    # The unified server loads .env via app.core.config. Legacy variables remain supported.
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[1]/'.env', override=False)
     keys=('CHISBOT_WA_TOKEN','CHISBOT_WA_PHONE_ID','CHISBOT_WA_API_VERSION','CHISBOT_WA_TEMPLATE','CHISBOT_WA_LANGUAGE')
     cfg={k:os.getenv(k,'').strip() for k in keys}
+    for key, source in [('CHISBOT_WA_TOKEN','WHATSAPP_TOKEN'),('CHISBOT_WA_PHONE_ID','WHATSAPP_PHONE_NUMBER_ID'),('CHISBOT_WA_API_VERSION','GRAPH_API_VERSION')]:
+        if not cfg[key]: cfg[key]=os.getenv(source,'').strip()
     if not all(cfg.values()) or not re.fullmatch(r'v[0-9]+\.[0-9]+',cfg[keys[2]]) or not cfg[keys[1]].isdigit(): return None
+    if os.getenv('SUPPORT_INTEGRATION')=='1' and cfg['CHISBOT_WA_PHONE_ID']!=os.getenv('WHATSAPP_PHONE_NUMBER_ID',''): return None
     return cfg
 
 @app.get('/api/outbound')
@@ -273,6 +285,12 @@ def edit(tid:int,p:Edit,u=Depends(current)):
                 if merged[k] and merged[k]!=item[k]: raise HTTPException(422,'Marca o tipo de equipo no corresponde a la referencia')
                 p.values[k]=item[k]; merged[k]=item[k]
         if t['stage']=='Resuelto': raise HTTPException(409,'Reabre el caso antes de editarlo')
+        if p.stage in (BOT_STAGE,TRANSFER_STAGE) and p.stage!=t['stage']: raise HTTPException(422,'Etapa reservada al chatbot; selecciona En espera o En proceso')
+        if t['stage']==BOT_STAGE and p.stage!=BOT_STAGE:
+            if u['role']!='supervisor': raise HTTPException(403,'Solo supervisor puede tomar un caso del chatbot')
+            uid=assign(c)
+            c.execute('UPDATE tickets SET assigned=? WHERE id=?',(uid,tid))
+            log(c,tid,u['id'],'Atención humana',str(uid or 'En cola'))
         if p.stage=='Escalado' and not all(merged[k].strip() for k in ('fabrica','motivo_escalado')): raise HTTPException(422,'Indica fábrica y motivo del escalamiento')
         if p.stage=='Garantía o reparación' and (merged['tipo_ingreso'] not in ('Garantía','Reparación') or not merged['motivo_ingreso'].strip()): raise HTTPException(422,'Indica tipo y motivo de solicitud de ingreso')
         if p.stage=='Resuelto' and not all(merged[k].strip() for k in ('solicitud','solucion')): raise HTTPException(422,'Solicitud y solución obligatorias')
@@ -291,9 +309,20 @@ def message(tid:int,p:Message,u=Depends(current)):
     with db(True) as c:
         t=access(c,tid,u)
         if t['stage']=='Resuelto': raise HTTPException(409,'Caso resuelto')
-        if t['channel']!='demo': raise HTTPException(503,'Envío real aún no conectado; no se guardó como enviado')
-        c.execute('INSERT INTO messages(ticket_id,sender,body,created,delivery) VALUES(?,?,?,?,?)',(tid,u['name'],p.body,now(),'Simulado'))
-        c.execute('UPDATE tickets SET first_reply=COALESCE(first_reply,?),updated=? WHERE id=?',(now(),now(),tid))
+        if t['stage']==BOT_STAGE: raise HTTPException(409,'Transfiere el caso a atención humana antes de responder')
+        if t['channel']!='demo':
+            from app.core.config import settings
+            if not settings.SUPPORT_INTEGRATION or not settings.WHATSAPP_PHONE_NUMBER_ID or not settings.WHATSAPP_TOKEN: raise HTTPException(503,'Configura la integración WhatsApp')
+            if not re.fullmatch(r'[0-9]{1,64}',t['wa_id']): raise HTTPException(422,'Falta un identificador WhatsApp verificado')
+            from app.whatsapp.support_bridge import window_open
+            if not window_open(settings.WHATSAPP_PHONE_NUMBER_ID,t['wa_id']): raise HTTPException(409,'Ventana de 24 horas cerrada. Espera un mensaje del cliente o inicia con plantilla aprobada.')
+            # Durable local outbox; the single worker enqueues with a deterministic ID.
+            if len(p.body)>4000: raise HTTPException(422,'Máximo 4000 caracteres')
+            c.execute('INSERT INTO messages(ticket_id,sender,body,created,delivery,external_id) VALUES(?,?,?,?,?,?)',(tid,u['name'],p.body.strip(),now(),'En cola','support:'+secrets.token_hex(16)))
+        else:
+            c.execute('INSERT INTO messages(ticket_id,sender,body,created,delivery) VALUES(?,?,?,?,?)',(tid,u['name'],p.body,now(),'Simulado'))
+        if t['channel']=='demo': c.execute('UPDATE tickets SET first_reply=COALESCE(first_reply,?),updated=? WHERE id=?',(now(),now(),tid))
+        else: c.execute('UPDATE tickets SET updated=? WHERE id=?',(now(),tid))
     return {'ok':True}
 class Availability(BaseModel): availability:str
 @app.patch('/api/availability')
@@ -303,7 +332,7 @@ def availability(p:Availability,u=Depends(current)):
     return {'ok':True}
 @app.get('/api/agents')
 def agents(u=Depends(supervisor)):
-    with db() as c: return [dict(r) for r in c.execute("SELECT u.id,u.name,u.username,u.availability,u.capacity,COUNT(t.id) load FROM users u LEFT JOIN tickets t ON t.assigned=u.id AND t.stage!='Resuelto' WHERE u.role='agent' GROUP BY u.id ORDER BY u.name")]
+    with db() as c: return [dict(r) for r in c.execute("SELECT u.id,u.name,u.username,u.availability,u.capacity,COUNT(t.id) load FROM users u LEFT JOIN tickets t ON t.assigned=u.id AND t.stage NOT IN ('Resuelto','Creado por chatbot') WHERE u.role='agent' GROUP BY u.id ORDER BY u.name")]
 class Capacity(BaseModel):
     capacity:int|None=Field(default=None,ge=1,le=500)
     availability:str|None=None
@@ -323,7 +352,7 @@ def reassign(tid:int,p:Assign,u=Depends(supervisor)):
         t=access(c,tid,u)
         if t['stage']=='Resuelto': raise HTTPException(409,'Caso resuelto')
         if not c.execute("SELECT id FROM users WHERE id=? AND role='agent'",(p.agent,)).fetchone(): raise HTTPException(422,'Agente inválido')
-        c.execute('UPDATE tickets SET assigned=?,updated=? WHERE id=?',(p.agent,now(),tid)); c.execute('UPDATE users SET last_assigned=? WHERE id=?',(now(),p.agent)); log(c,tid,u['id'],'Reasignación',f"{t['assigned']} → {p.agent}"); drain(c)
+        c.execute('UPDATE tickets SET assigned=?,updated=?,stage=? WHERE id=?',(p.agent,now(),TRANSFER_STAGE if t['stage']==BOT_STAGE else t['stage'],tid)); c.execute('UPDATE users SET last_assigned=? WHERE id=?',(now(),p.agent)); log(c,tid,u['id'],'Reasignación',f"{t['assigned']} → {p.agent}"); drain(c)
     return {'ok':True}
 @app.post('/api/tickets/{tid:int}/reopen')
 def reopen(tid:int,u=Depends(supervisor)):
@@ -353,7 +382,7 @@ def overload(u=Depends(current)):
 @app.get('/api/help/overload')
 def overload_list(u=Depends(current)):
     with db() as c:
-        return [dict(r) for r in c.execute("SELECT h.id,h.user_id,h.created,h.reason,u.name agent,(SELECT COUNT(*) FROM tickets t WHERE t.assigned=u.id AND t.stage!='Resuelto') load FROM help h JOIN users u ON u.id=h.user_id WHERE h.kind='Sobrecarga' AND h.status='Pendiente' "+('' if u['role']=='supervisor' else 'AND h.user_id=? ')+ 'ORDER BY h.created',() if u['role']=='supervisor' else (u['id'],))]
+        return [dict(r) for r in c.execute("SELECT h.id,h.user_id,h.created,h.reason,u.name agent,(SELECT COUNT(*) FROM tickets t WHERE t.assigned=u.id AND t.stage NOT IN ('Resuelto','Creado por chatbot')) load FROM help h JOIN users u ON u.id=h.user_id WHERE h.kind='Sobrecarga' AND h.status='Pendiente' "+('' if u['role']=='supervisor' else 'AND h.user_id=? ')+ 'ORDER BY h.created',() if u['role']=='supervisor' else (u['id'],))]
 @app.get('/api/help')
 def help_list(u=Depends(current)):
     with db() as c: return [dict(r) for r in c.execute('SELECT h.*,u.name agent FROM help h JOIN users u ON u.id=h.user_id '+('' if u['role']=='supervisor' else 'WHERE h.user_id=? ')+'ORDER BY h.id DESC',() if u['role']=='supervisor' else (u['id'],))]
@@ -365,7 +394,7 @@ def help_close(hid:int,p:HelpClose,u=Depends(supervisor)):
     return {'ok':True}
 @app.get('/api/surveys')
 def surveys(u=Depends(supervisor)):
-    with db() as c: return [dict(r) for r in c.execute('SELECT s.id,s.ticket_id,s.requested,s.answered,s.rating,s.resolved,s.speed,s.comment,s.source,u.name agent,t.cliente FROM surveys s JOIN tickets t ON t.id=s.ticket_id LEFT JOIN users u ON u.id=s.agent_id ORDER BY s.id DESC')]
+    with db() as c: return [dict(r) for r in c.execute('SELECT s.id,s.ticket_id,s.requested,s.answered,s.rating,s.resolved,s.speed,s.comment,s.source,s.delivery,u.name agent,t.cliente FROM surveys s JOIN tickets t ON t.id=s.ticket_id LEFT JOIN users u ON u.id=s.agent_id ORDER BY s.id DESC')]
 @app.get('/api/stats')
 def stats(u=Depends(supervisor)):
     with db() as c:

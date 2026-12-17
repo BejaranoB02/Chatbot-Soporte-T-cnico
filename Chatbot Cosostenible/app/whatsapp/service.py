@@ -31,12 +31,17 @@ async def send_text(phone_number_id: str, destino: str, texto: str) -> dict:
         raise ErrorEnvioPermanente("Destinatario no válido.")
     if not isinstance(texto, str) or not texto.strip() or len(texto) > 4000:
         raise ErrorEnvioPermanente("La respuesta debe contener entre 1 y 4000 caracteres.")
+    return await send_payload(phone_number_id, destino, {"type":"text","text":{"body":texto}})
+
+
+async def send_payload(phone_number_id: str, destino: str, message: dict) -> dict:
+    if not settings.WHATSAPP_TOKEN or not re.fullmatch(r"[0-9]{1,64}",str(phone_number_id)) or not re.fullmatch(r"[0-9]{1,64}",str(destino)):
+        raise ErrorEnvioPermanente("Configuración o destinatario inválido.")
     version = settings.GRAPH_API_VERSION
     if not re.fullmatch(r"v[0-9]+\.[0-9]+", version):
         raise ErrorEnvioPermanente("La versión de Graph API no tiene un formato válido.")
     url = f"https://graph.facebook.com/{version}/{phone_number_id}/messages"
-    payload = {"messaging_product": "whatsapp", "to": destino,
-               "type": "text", "text": {"body": texto}}
+    payload = {"messaging_product":"whatsapp","to":destino,**message}
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False

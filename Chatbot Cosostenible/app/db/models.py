@@ -96,3 +96,11 @@ class TechnicalIntake(Base):
     __tablename__ = "technical_intakes"
     conversation_id = Column(String(36), ForeignKey("conversations.id"), primary_key=True)
     payload = Column(Text, nullable=False, default="{}")
+
+
+class ChatContext(Base):
+    """Session boundary, without deleting the permanent conversation history."""
+    __tablename__ = "chat_contexts"
+    conversation_id = Column(String(36), ForeignKey("conversations.id"), primary_key=True)
+    start_after_id = Column(Integer, nullable=False, default=0)
+    last_inbound_at = Column(DateTime, nullable=True)

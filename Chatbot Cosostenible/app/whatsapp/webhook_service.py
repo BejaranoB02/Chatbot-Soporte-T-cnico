@@ -14,7 +14,7 @@ from app.db.database import SessionLocal, utcnow
 from app.db.models import WebhookEvent
 from app.whatsapp.processor import procesar_mensaje
 from app.whatsapp.service import (
-    ErrorEnvioIncierto, ErrorEnvioPermanente, ErrorEnvioTemporal, send_text,
+    ErrorEnvioIncierto, ErrorEnvioPermanente, ErrorEnvioTemporal, send_text, send_payload,
 )
 
 log = logging.getLogger("whatsapp")
@@ -57,11 +57,16 @@ def _extraer_eventos(data: dict) -> list[dict]:
                 _objeto(estado, "status")
                 if isinstance(estado.get("status"), str) and estado["status"] in {"sent", "delivered", "read", "failed"}:
                     log.info("Notificación de estado de WhatsApp: %s", estado["status"])
+                    if settings.SUPPORT_INTEGRATION and isinstance(estado.get('id'),str):
+                        from app.whatsapp.support_bridge import apply_meta_status
+                        apply_meta_status(estado['id'],estado['status'])
             mensajes = _lista(value.get("messages", []), "messages")
             if not mensajes:
                 continue
             metadata = _objeto(value.get("metadata", {}), "metadata")
             phone_id = _numero(metadata.get("phone_number_id"), "phone_number_id")
+            if settings.SUPPORT_INTEGRATION and phone_id != settings.WHATSAPP_PHONE_NUMBER_ID:
+                raise PayloadWhatsAppInvalido("Número empresarial distinto al configurado.")
             for mensaje in mensajes:
                 _objeto(mensaje, "message")
                 event_id = mensaje.get("id")
@@ -83,6 +88,12 @@ def _extraer_eventos(data: dict) -> list[dict]:
                         texto = texto[:20000]
                     elif not texto.strip():
                         tipo = "text_empty"
+                if tipo=='interactive' and settings.SUPPORT_INTEGRATION:
+                    interactive=mensaje.get('interactive')
+                    if isinstance(interactive,dict) and interactive.get('type')=='nfm_reply':
+                        raw=interactive.get('nfm_reply',{}).get('response_json') if isinstance(interactive.get('nfm_reply'),dict) else None
+                        if isinstance(raw,str) and len(raw)<=16000:
+                            tipo='survey_reply'; texto=raw
                 eventos.append({
                     "id": event_id, "kind": "inbound", "phone_number_id": phone_id,
                     "client_id": cliente, "text": texto, "payload_type": tipo,
@@ -186,15 +197,22 @@ def _registrar_error(event_id: str, texto: str, *, reintentar=False, incierto=Fa
 
 async def process_pending_once() -> bool:
     """Reclama un evento por comparación y cambio de estado en la base de datos."""
+    if settings.SUPPORT_INTEGRATION:
+        from app.whatsapp import support_bridge
+        support_bridge.pump_outbox()
     now = utcnow()
     with SessionLocal() as db:
+        # Strict FIFO: a waiting retry at the head blocks later messages.
         event_id = db.scalar(
             select(WebhookEvent.id)
-            .where(WebhookEvent.status.in_(("pending", "retry")),
-                   WebhookEvent.available_at <= now)
+            .where(WebhookEvent.status.in_(("pending", "retry", "processing", "sending")),
+                   )
             .order_by(WebhookEvent.created_at, WebhookEvent.id).limit(1)
         )
         if event_id is None:
+            return False
+        head=db.get(WebhookEvent,event_id)
+        if head.status not in ("pending","retry") or head.available_at > now:
             return False
         reclamo = db.execute(
             update(WebhookEvent)
@@ -213,8 +231,15 @@ async def process_pending_once() -> bool:
             "conversation_id", "reply_text", "result_json",
         )}
 
+    if settings.SUPPORT_INTEGRATION and datos['payload_type']=='survey_reply':
+        ok=support_bridge.process_survey(datos['client_id'],datos['text'])
+        with SessionLocal() as db:
+            e=db.get(WebhookEvent,event_id); e.status='done' if ok else 'failed'; e.error=None if ok else 'Respuesta de encuesta inválida'; e.locked_at=None; db.commit()
+        return True
     if datos["reply_text"] is None:
         try:
+            if settings.SUPPORT_INTEGRATION and datos['kind']=='inbound':
+                datos['conversation_id'] = support_bridge.sync_owner(datos['phone_number_id'], datos['client_id'])
             resultado = await procesar_mensaje(
                 datos["phone_number_id"], datos["client_id"], datos["text"],
                 external_id=datos["id"], payload_type=datos["payload_type"],
@@ -223,6 +248,8 @@ async def process_pending_once() -> bool:
             resultado = resultado.model_dump(mode="json") if hasattr(resultado, "model_dump") else resultado
             if not isinstance(resultado, dict):
                 raise ValueError("Resultado de conversación no válido")
+            if settings.SUPPORT_INTEGRATION and datos["kind"]=="inbound":
+                support_bridge.project(datos["phone_number_id"],datos["client_id"],datos["id"],resultado)
             enviar = resultado.get("enviar_respuesta", True)
             respuesta = resultado.get("respuesta", "")
             if enviar and (not isinstance(respuesta, str) or not respuesta.strip() or len(respuesta) > 4000):
@@ -245,13 +272,29 @@ async def process_pending_once() -> bool:
             _registrar_error(event_id, "No se pudo preparar la respuesta. Revisa la configuración.", reintentar=True)
             return True
 
+    if settings.SUPPORT_INTEGRATION and datos['kind']=='inbound':
+        with SessionLocal() as db:
+            e=db.get(WebhookEvent,event_id)
+            result=json.loads(e.result_json or '{}')
+        if not support_bridge.bot_reply_allowed(datos['client_id'],result):
+            with SessionLocal() as db:
+                e=db.get(WebhookEvent,event_id); e.status='done'; e.locked_at=None; db.commit()
+            support_bridge.update_delivery(event_id)
+            return True
+    if settings.SUPPORT_INTEGRATION and datos['kind'] in ('operator','survey') and not support_bridge.window_open(datos['phone_number_id'],datos['client_id']):
+        _registrar_error(event_id,'Ventana de atención de 24 horas cerrada.')
+        support_bridge.update_delivery(event_id)
+        return True
     with SessionLocal() as db:
         db.execute(update(WebhookEvent).where(WebhookEvent.id == event_id).values(
             status="sending", locked_at=utcnow(), updated_at=utcnow(),
         ))
         db.commit()
     try:
-        enviado = await send_text(datos["phone_number_id"], datos["client_id"], datos["reply_text"])
+        if datos['kind']=='survey':
+            enviado=await send_payload(datos['phone_number_id'],datos['client_id'],{'type':'interactive','interactive':{'type':'flow','body':{'text':'Gracias por contactar a Soporte de CoSostenible. ¿Cómo fue tu atención?'},'action':{'name':'flow','parameters':{'flow_message_version':'3','flow_id':settings.WHATSAPP_FLOW_ID,'flow_token':datos['reply_text'],'flow_cta':'Calificar atención','flow_action':'navigate','flow_action_payload':{'screen':settings.WHATSAPP_FLOW_SCREEN}}}}})
+        else:
+            enviado = await send_text(datos["phone_number_id"], datos["client_id"], datos["reply_text"])
         outbound_id = enviado["messages"][0]["id"]
     except ErrorEnvioTemporal as error:
         _registrar_error(event_id, str(error), reintentar=True)
@@ -271,6 +314,8 @@ async def process_pending_once() -> bool:
             evento.locked_at = None
             evento.updated_at = utcnow()
             db.commit()
+    if settings.SUPPORT_INTEGRATION:
+        support_bridge.update_delivery(event_id)
     return True
 
 

@@ -38,3 +38,4 @@ class RespuestaChat(BaseModel):
     fuentes: list[FuenteChat] = Field(default_factory=list)
     estado: Literal["bot", "human"] = "bot"
     enviar_respuesta: bool = True
+    resuelto_por_bot: bool = False

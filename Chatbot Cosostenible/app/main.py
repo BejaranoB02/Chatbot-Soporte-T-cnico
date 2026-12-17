@@ -26,6 +26,8 @@ def create_app(*, enable_worker: bool = True):
             if settings.CHAT_MODE == "openai" and (not settings.OPENAI_API_KEY or not settings.OPENAI_MODEL):
                 raise RuntimeError("Configura OPENAI_API_KEY y OPENAI_MODEL para el modo openai.")
         init_db()
+        from chisbot_tickets.main import init as init_tickets
+        init_tickets()
         await asyncio.to_thread(indexar_documentos)
         stop = asyncio.Event()
         worker = asyncio.create_task(run_worker(stop)) if enable_worker else None
@@ -61,6 +63,13 @@ def create_app(*, enable_worker: bool = True):
 
     @application.get("/soporte", include_in_schema=False)
     def soporte():
+        if settings.SUPPORT_INTEGRATION:
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse("/soporte/", status_code=307)
+        return FileResponse(STATIC_DIR / "soporte.html")
+
+    @application.get("/soporte-web", include_in_schema=False)
+    def soporte_web():
         return FileResponse(STATIC_DIR / "soporte.html")
 
     @application.get("/health")
@@ -74,6 +83,8 @@ def create_app(*, enable_worker: bool = True):
         return {"status": "ok", "modo": settings.CHAT_MODE, "documentos": resumen["documentos"],
                 "avisos_documentos": len(resumen["avisos"])}
 
+    from chisbot_tickets.main import app as tickets_app
+    application.mount("/soporte", tickets_app)
     return application
 
 
