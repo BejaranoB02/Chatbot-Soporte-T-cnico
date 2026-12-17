@@ -7,7 +7,7 @@ from app.db.models import ClientProfile, TechnicalIntake
 
 BIENVENIDA = (
     "¡Hola! Soy Chisbot, asistente de soporte técnico de CoSostenible. "
-    "¿Cuál es tu nombre o el de tu empresa?"
+    "¿En qué puedo ayudarte? Cuéntame tu consulta y los datos del equipo que tengas."
 )
 
 
@@ -295,12 +295,9 @@ def _modelo_disponible(d):
 
 
 def _pendientes(perfil,d):
-    faltan=[]
-    if not (perfil.name or perfil.company or d.get('_identity_skipped')): faltan.append('name')
-    if not _modelo_disponible(d): faltan.append('serie')
-    if not perfil.serial and not d.get('_serial_skipped'): faltan.append('serial')
-    if not perfil.initial_query: faltan.append('initial_query')
-    return faltan
+    # La ficha se completa de forma progresiva. Solo la consulta bloquea
+    # el inicio de atencion, nunca el nombre, modelo o serial administrativo.
+    return [] if perfil.initial_query else ['initial_query']
 
 
 def _pregunta(p):
@@ -322,7 +319,7 @@ def _omitir(perfil,d,k):
 
 def _es_consulta(mensaje,libre):
     return bool(libre.get('tipo_consulta') or re.search(
-        r'[?¿]|\b(necesito|quiero|ayuda|consulta|problema|como|que|cual|no\s+\w+|se\s+apaga|no\s+funciona|dejo de|garantia|compatibilidad)\b',_norm(mensaje)))
+        r'[?¿]|\b(necesito|quiero|ayuda|consulta|problema|como|que|cual|tengo|presenta|muestra|aparece|codigo|no\s+\w+|se\s+apaga|no\s+funciona|dejo de|garantia|compatibilidad)\b',_norm(mensaje)))
 
 
 async def registrar(db,conv_id,mensaje,input_id,modo='simulado'):
@@ -354,10 +351,13 @@ async def registrar(db,conv_id,mensaje,input_id,modo='simulado'):
                         _guardar(perfil,d,'serie',libres['serie'],reemplazar=True)
                     if libres.get('potencia'): _guardar(perfil,d,'potencia',libres['potencia'])
             for k,v in libres.items():
-                if k in _NUMERICOS or k in {'serial','name','company','bateria','alarma','red','modo','carga_red','quimica','sistema','exportacion'}:
+                if k in _NUMERICOS or k in {'serial','name','company','bateria','alarma','red','modo','carga_red','quimica','sistema','exportacion','equipo','serie','potencia'}:
                     _guardar(perfil,d,k,v)
             for k,v in etiquetas.items():
-                if k not in {'initial_query','tipo_consulta','equipo','marca','serie','potencia'}: _guardar(perfil,d,k,v,reemplazar=True)
+                if k in {'equipo','marca','serie','potencia'}:
+                    if not es_bateria: _guardar(perfil,d,k,v)
+                elif k not in {'initial_query','tipo_consulta'}:
+                    _guardar(perfil,d,k,v,reemplazar=True)
             row.payload=json.dumps(d,ensure_ascii=False)
         return perfil,None,mensaje
     nuevo=perfil is None
@@ -410,7 +410,7 @@ async def registrar(db,conv_id,mensaje,input_id,modo='simulado'):
         siguiente = faltan[0]
         d['_pending'] = [siguiente]
         row.payload = json.dumps(d,ensure_ascii=False)
-        return perfil, BIENVENIDA if nuevo and siguiente == 'name' else _pregunta([siguiente]), None
+        return perfil, BIENVENIDA if nuevo else (simple or _pregunta([siguiente])), None
     d.pop('_pending',None); row.payload=json.dumps(d,ensure_ascii=False)
     perfil.registration_end_id=input_id
     return perfil,None,perfil.initial_query
